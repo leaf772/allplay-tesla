@@ -1,0 +1,56 @@
+name: Build allplay-tesla (2026.26.200.11)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            g++ cmake make pkg-config openssl curl ca-certificates dpkg \
+            libssl-dev libbluetooth-dev libdbus-1-dev libavformat-dev \
+            libexpat1-dev libcurl4-openssl-dev libavcodec-dev libavutil-dev \
+            libswscale-dev libswresample-dev libva-dev libasound2-dev \
+            libopus-dev libcairo2-dev libx11-dev libxrender-dev \
+            libxcomposite-dev libxdamage1 python3
+
+      - name: Fetch Qt 4.8.7 Linux headers (Debian archive)
+        run: |
+          mkdir -p /tmp/qt4root
+          curl -fsSL --retry 3 -o /tmp/libqt4-dev.deb \
+            "https://archive.debian.org/debian/pool/main/q/qt4-x11/libqt4-dev_4.8.7+dfsg-18+deb10u1_amd64.deb"
+          dpkg-deb -x /tmp/libqt4-dev.deb /tmp/qt4root
+          test -f /tmp/qt4root/usr/include/qt4/QtCore/QObject
+          grep 'QT_VERSION_STR' /tmp/qt4root/usr/include/qt4/QtCore/qglobal.h | head -3
+
+      - name: Build static libavformat (FFmpeg 6.1.5)
+        run: bash ./scripts/build-ffmpeg.sh
+
+      - name: Build allplay-tesla (with native QtCar plugin)
+        env:
+          QT4_INCLUDE: /tmp/qt4root/usr/include/qt4
+        run: bash ./scripts/build.sh --native --jobs "$(nproc)"
+
+      - name: Package dist/allplay-tesla
+        run: |
+          cmake --install build/release --prefix dist/allplay-tesla
+          tar -czf allplay-tesla-2026.26.200.11.tar.gz -C dist allplay-tesla
+          ls -lh allplay-tesla-2026.26.200.11.tar.gz
+          sha256sum allplay-tesla-2026.26.200.11.tar.gz
+          find dist/allplay-tesla -maxdepth 3 -ls
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: allplay-tesla-2026.26.200.11
+          path: allplay-tesla-2026.26.200.11.tar.gz
+          retention-days: 14
